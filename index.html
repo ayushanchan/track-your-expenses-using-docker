@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Expense Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Added Chart.js library -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Custom scrollbar for better aesthetics */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #888;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+        .transaction-item:hover .delete-btn {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen py-10">
+
+    <div class="container mx-auto max-w-xl w-full p-4 md:p-8">
+        <div class="bg-white rounded-2xl shadow-lg p-6 md:p-8">
+            <h1 class="text-3xl font-bold text-gray-800 text-center mb-2">Expense Tracker</h1>
+            <p class="text-center text-gray-500 mb-8">Manage your finances with ease.</p>
+
+            <!-- Balance Display -->
+            <div class="bg-gradient-to-r from-blue-500 to-indigo-600 text-white p-6 rounded-xl mb-8 shadow-md">
+                <h2 class="text-lg font-medium uppercase tracking-wider">Your Balance</h2>
+                <p id="balance" class="text-4xl font-bold mt-1">$0.00</p>
+            </div>
+
+            <!-- Income and Expense Summary -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+                <div class="bg-green-100 text-green-800 p-4 rounded-lg text-center">
+                    <h3 class="font-semibold text-lg">Income</h3>
+                    <p id="money-plus" class="text-2xl font-bold mt-1">$0.00</p>
+                </div>
+                <div class="bg-red-100 text-red-800 p-4 rounded-lg text-center">
+                    <h3 class="font-semibold text-lg">Expense</h3>
+                    <p id="money-minus" class="text-2xl font-bold mt-1">$0.00</p>
+                </div>
+            </div>
+
+            <!-- Pie Chart Visualization -->
+            <h3 class="text-xl font-semibold text-gray-700 border-b-2 border-gray-200 pb-2 mb-4">Visual Breakdown</h3>
+            <div class="w-full max-w-xs mx-auto mb-8">
+                 <canvas id="myChart"></canvas>
+            </div>
+
+
+            <!-- Transaction History -->
+            <h3 class="text-xl font-semibold text-gray-700 border-b-2 border-gray-200 pb-2 mb-4">History</h3>
+            <ul id="list" class="space-y-3 max-h-60 overflow-y-auto pr-2">
+                <!-- Transactions will be dynamically inserted here -->
+            </ul>
+
+            <!-- Add New Transaction Form -->
+            <h3 class="text-xl font-semibold text-gray-700 border-b-2 border-gray-200 pb-2 mb-4 mt-8">Add new transaction</h3>
+            <form id="form">
+                <div class="mb-4">
+                    <label for="text" class="block text-gray-600 font-medium mb-1">Description</label>
+                    <input type="text" id="text" placeholder="Enter description..." class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition" required>
+                </div>
+                <div class="mb-4">
+                    <label for="amount" class="block text-gray-600 font-medium mb-1">Amount</label>
+                    <p class="text-sm text-gray-500 mb-1">(negative - expense, positive - income)</p>
+                    <input type="number" id="amount" placeholder="Enter amount..." class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition" required>
+                </div>
+                <button class="w-full bg-blue-600 text-white font-semibold py-3 rounded-lg hover:bg-blue-700 transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
+                    Add transaction
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // --- DOM Element Selection ---
+        const balance = document.getElementById('balance');
+        const money_plus = document.getElementById('money-plus');
+        const money_minus = document.getElementById('money-minus');
+        const list = document.getElementById('list');
+        const form = document.getElementById('form');
+        const text = document.getElementById('text');
+        const amount = document.getElementById('amount');
+        const ctx = document.getElementById('myChart').getContext('2d');
+
+
+        // --- State Management ---
+        const localStorageTransactions = JSON.parse(localStorage.getItem('transactions'));
+        let transactions = localStorage.getItem('transactions') !== null ? localStorageTransactions : [];
+        let myChart; // Variable to hold the chart instance
+
+        // --- Functions ---
+
+        /**
+         * Adds a new transaction to the state and updates the UI.
+         */
+        function addTransaction(e) {
+            e.preventDefault();
+
+            if (text.value.trim() === '' || amount.value.trim() === '') {
+                console.error('Please add a text and amount');
+            } else {
+                const transaction = {
+                    id: generateID(),
+                    text: text.value,
+                    amount: +amount.value
+                };
+
+                transactions.push(transaction);
+                addTransactionDOM(transaction);
+                updateValues();
+                updateLocalStorage();
+
+                text.value = '';
+                amount.value = '';
+                text.focus();
+            }
+        }
+
+        /**
+         * Generates a random ID for a transaction.
+         */
+        function generateID() {
+            return Math.floor(Math.random() * 100000000);
+        }
+
+        /**
+         * Adds a transaction to the DOM list.
+         */
+        function addTransactionDOM(transaction) {
+            const sign = transaction.amount < 0 ? '-' : '+';
+            const item = document.createElement('li');
+
+            item.classList.add(transaction.amount < 0 ? 'border-r-4' : 'border-r-4', transaction.amount < 0 ? 'border-red-500' : 'border-green-500');
+            item.classList.add('transaction-item', 'bg-gray-50', 'p-3', 'rounded-lg', 'flex', 'justify-between', 'items-center', 'shadow-sm');
+
+            item.innerHTML = `
+                <span>${transaction.text}</span>
+                <div class="flex items-center">
+                    <span class="font-semibold mr-4">${sign}${Math.abs(transaction.amount).toFixed(2)}</span>
+                    <button class="delete-btn bg-red-500 text-white px-2 py-1 rounded-md opacity-0 transition-opacity duration-300" onclick="removeTransaction(${transaction.id})">x</button>
+                </div>
+            `;
+
+            list.appendChild(item);
+        }
+
+        /**
+         * Updates the balance, income, expense displays, and the pie chart.
+         */
+        function updateValues() {
+            const amounts = transactions.map(transaction => transaction.amount);
+
+            const total = amounts.reduce((acc, item) => (acc += item), 0).toFixed(2);
+            const income = amounts
+                .filter(item => item > 0)
+                .reduce((acc, item) => (acc += item), 0)
+                .toFixed(2);
+            const expense = (amounts
+                .filter(item => item < 0)
+                .reduce((acc, item) => (acc += item), 0) * -1)
+                .toFixed(2);
+
+            balance.innerText = `$${total}`;
+            money_plus.innerText = `$${income}`;
+            money_minus.innerText = `$${expense}`;
+
+            updateChart(income, expense);
+        }
+        
+        /**
+         * Updates the pie chart with new income and expense data.
+         * @param {number} income - The total income.
+         * @param {number} expense - The total expense.
+         */
+        function updateChart(income, expense) {
+            // Destroy the old chart instance if it exists to prevent conflicts
+            if (myChart) {
+                myChart.destroy();
+            }
+
+            // Create a new chart instance
+            myChart = new Chart(ctx, {
+                type: 'pie',
+                data: {
+                    labels: ['Income', 'Expense'],
+                    datasets: [{
+                        label: 'Amount',
+                        data: [income, expense],
+                        backgroundColor: [
+                            'rgba(75, 192, 192, 0.8)', // Greenish color for Income
+                            'rgba(255, 99, 132, 0.8)'  // Reddish color for Expense
+                        ],
+                        borderColor: [
+                            'rgba(75, 192, 192, 1)',
+                            'rgba(255, 99, 132, 1)'
+                        ],
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed !== null) {
+                                        label += new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(context.parsed);
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+
+        /**
+         * Removes a transaction by its ID.
+         */
+        function removeTransaction(id) {
+            transactions = transactions.filter(transaction => transaction.id !== id);
+            updateLocalStorage();
+            init();
+        }
+
+        /**
+         * Updates the transactions in localStorage.
+         */
+        function updateLocalStorage() {
+            localStorage.setItem('transactions', JSON.stringify(transactions));
+        }
+
+        /**
+         * Initializes the application.
+         */
+        function init() {
+            list.innerHTML = '';
+            transactions.forEach(addTransactionDOM);
+            updateValues();
+        }
+
+        // --- Event Listeners ---
+        form.addEventListener('submit', addTransaction);
+
+        // --- Initial Load ---
+        init();
+    </script>
+</body>
+</html>
